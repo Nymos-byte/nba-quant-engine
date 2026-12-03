@@ -150,9 +150,9 @@ PARLAY_PROP_MARKETS: dict[str, str] = {
     "player_assists": "ast",
     "player_threes": "fg3m",
 }
-# Playdoit en una línea alterna paga menos que las casas de EE. UU. Supuesto con un solo dato
-# (Bam Adebayo Over 17.5: DraftKings 1.68, Playdoit 1.50): ganancia de Playdoit = 0.75 × la de EE. UU.
-PLAYDOIT_PROFIT_FACTOR: float = 0.75
+# Playdoit paga menos que las casas de EE. UU. en las líneas alternas: su ganancia es ~0.82 de la de EE. UU.
+# Calibrado el 3 dic con 7 líneas alternas (rango 0.71-0.91). En su línea principal paga ~1.83 por lado.
+PLAYDOIT_PROFIT_FACTOR: float = 0.82
 
 # ==========================================
 # API & NOTIFICATION SETTINGS

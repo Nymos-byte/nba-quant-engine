@@ -99,8 +99,9 @@ def test_parse_ladders_uses_median_of_sportsbooks_and_skips_dfs():
 
 
 def test_playdoit_odds_scale_the_profit():
-    # Bam Adebayo Over 17.5: DraftKings 1.68, Playdoit 1.50
-    assert playdoit_odds(1.68) == 1.51
+    # Buddy Hield Over 2.5 REB: EE. UU. 1.45, Playdoit 1.41
+    assert playdoit_odds(1.45, profit_factor=0.82) == 1.37
+    assert playdoit_odds(1.45, profit_factor=1.0) == 1.45
 
 
 def test_streak_leg_takes_highest_line_with_eight_of_ten():
