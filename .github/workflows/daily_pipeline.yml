@@ -96,8 +96,12 @@ jobs:
           if [ "$wait" -gt "$max_wait" ]; then wait=$max_wait; fi
           if [ "$wait" -gt 0 ]; then echo "Esperando $wait s"; sleep "$wait"; fi
 
+      # Sin ref, checkout trae el commit que disparó la corrida, sin los picks
+      # que run-pipeline acaba de subir.
       - name: 📥 Clonar repositorio
         uses: actions/checkout@v4
+        with:
+          ref: main
 
       - name: 🐍 Configurar Python 3.11
         uses: actions/setup-python@v5
