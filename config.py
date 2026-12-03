@@ -137,11 +137,22 @@ MAX_DAILY_PROP_BETS: int = 3
 # ==========================================
 WEEKLY_FUN_BUDGET: float = float(os.getenv("WEEKLY_FUN_BUDGET", "150.0"))  # MXN
 PARLAY_FIXED_STAKE: float = 20.0  # MXN per ticket
-TARGET_PARLAY_MIN_ODDS: float = 8.0  # Decimal odds (+700)
-TARGET_PARLAY_MAX_ODDS: float = float("inf")  # Sin techo superior (apuesta soñadora sin límite)
-MIN_PARLAY_LEGS: int = 3
-MAX_PARLAY_LEGS: int = 4
-PARLAY_MIN_LEG_PROB: float = 0.75  # 75% o superior para líneas alternativas de piso
+# Soñadora: líneas que el jugador superó en al menos 8 de sus últimos 10 partidos, sumadas
+# de la más segura a la menos segura hasta llegar al momio meta. Sin tope de patas.
+PARLAY_TARGET_ODDS: float = 10.0
+PARLAY_STREAK_GAMES: int = 10
+PARLAY_STREAK_HITS: int = 8
+PARLAY_MIN_LEG_ODDS: float = 1.30  # Una pata que paga menos casi no sube el momio y sí agrega riesgo
+PARLAY_MAX_LEGS_PER_GAME: int = 10  # Tope de selecciones por partido en el SGP de Playdoit
+PARLAY_PROP_MARKETS: dict[str, str] = {
+    "player_points": "pts",
+    "player_rebounds": "reb",
+    "player_assists": "ast",
+    "player_threes": "fg3m",
+}
+# Playdoit en una línea alterna paga menos que las casas de EE. UU. Supuesto con un solo dato
+# (Bam Adebayo Over 17.5: DraftKings 1.68, Playdoit 1.50): ganancia de Playdoit = 0.75 × la de EE. UU.
+PLAYDOIT_PROFIT_FACTOR: float = 0.75
 
 # ==========================================
 # API & NOTIFICATION SETTINGS
@@ -153,6 +164,11 @@ ODDS_API_REGION: str = os.getenv("ODDS_API_REGION", "us")
 PRICE_BOOKMAKERS: tuple[str, ...] = tuple(
     b.strip() for b in os.getenv("PRICE_BOOKMAKERS", "draftkings,fanduel,betmgm").split(",") if b.strip()
 )
+# PropLine: escaleras de líneas alternas para la Soñadora (plan gratis, 1,000 consultas al día)
+PROPLINE_API_KEY: str = os.getenv("PROPLINE_API_KEY", "")
+PROPLINE_BASE_URL: str = "https://api.prop-line.com/v1/sports/basketball_nba"
+# Casas de apuestas, no DFS ni exchanges: sus precios de pick'em no son momios comparables
+PROPLINE_BOOKMAKERS: tuple[str, ...] = ("draftkings", "fanduel", "betmgm", "fanatics", "betrivers", "hardrock")
 TELEGRAM_BOT_TOKEN: str = os.getenv("TELEGRAM_BOT_TOKEN", "")
 TELEGRAM_CHAT_ID: str = os.getenv("TELEGRAM_CHAT_ID", "")
 
@@ -185,7 +201,6 @@ class SatelliteConstraints:
     """Type-safe container for recreational parlay parameters."""
     weekly_budget: float = WEEKLY_FUN_BUDGET
     fixed_stake: float = PARLAY_FIXED_STAKE
-    target_min_odds: float = TARGET_PARLAY_MIN_ODDS
-    target_max_odds: float = TARGET_PARLAY_MAX_ODDS
-    min_legs: int = MIN_PARLAY_LEGS
-    max_legs: int = MAX_PARLAY_LEGS
+    target_odds: float = PARLAY_TARGET_ODDS
+    streak_games: int = PARLAY_STREAK_GAMES
+    streak_hits: int = PARLAY_STREAK_HITS

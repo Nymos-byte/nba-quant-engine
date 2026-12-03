@@ -93,6 +93,12 @@ class NBADataCollector:
             logger.info("Current season sample: %d finished games.", len(self._games))
         return self._games
 
+    def get_player_logs(self) -> Dict[str, List[Dict[str, Any]]]:
+        """Partidos jugados de cada jugador, sin los que están en el reporte de lesiones."""
+        self._season_games()
+        injured = self._get_injuries()
+        return {name: games for name, games in self.store.player_logs().items() if name not in injured}
+
     def _get_injuries(self) -> Dict[str, str]:
         if self._injuries is None:
             self._injuries = self.espn.get_injuries()

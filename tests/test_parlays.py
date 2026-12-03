@@ -1,12 +1,12 @@
 """
-Unit tests for ParlayBuilder and LineEvaluator.
-Verifies correlated combinations, target odds [8.0, 25.0], and Draftea alternative line trap detection.
+Unit tests for LineEvaluator and the Soñadora (streak legs, PropLine ladders, ticket building).
 """
 
 import pytest
 from src.models.player_props import PlayerPropsModel
 from src.models.line_evaluator import LineEvaluator
-from src.models.parlay_builder import ParlayBuilder, ParlayLeg
+from src.data.propline_collector import PropLadder, over_line, parse_ladders
+from src.models.parlay_builder import ParlayBuilder, ParlayLeg, build_streak_legs, playdoit_odds, streak_leg
 
 
 def test_line_evaluator_trap_detection():
@@ -70,91 +70,92 @@ def test_line_evaluator_positive_value():
     assert res.alt_ev_percent > 0.0
 
 
-def test_parlay_builder_odds_boundaries():
-    """Verify generated parlays fall with combined odds >= 8.0 (no upper ceiling) and require P >= 0.75."""
-    builder = ParlayBuilder(min_odds=8.0, max_odds=float("inf"), fixed_stake_mxn=20.0, min_leg_prob=0.75)
 
-    # Candidate legs with floor probability >= 75%
-    candidate_legs = [
-        ParlayLeg("Luka Doncic", "DAL", "BOS", "pts", 24.5, "Over", 1.85, 0.78, "STACK_PASS_SCORER"),
-        ParlayLeg("Kyrie Irving", "DAL", "BOS", "ast", 3.5, "Over", 1.88, 0.76, "STACK_PASS_SCORER"),
-        ParlayLeg("Jayson Tatum", "BOS", "DAL", "pts", 20.5, "Over", 1.85, 0.75, "PACE_BOOST"),
-        ParlayLeg("Nikola Jokic", "DEN", "OKC", "ast", 7.5, "Over", 1.80, 0.82, "PACE_BOOST"),
-        ParlayLeg("Jamal Murray", "DEN", "OKC", "pts", 16.5, "Over", 1.88, 0.77, "STACK_PASS_SCORER"),
-    ]
-
-    tickets = builder.build_correlated_parlays(candidate_legs, spent_this_week_mxn=0.0)
-
-    assert len(tickets) > 0
-    for t in tickets:
-        assert t.combined_odds >= 8.0
-        assert 3 <= len(t.legs) <= 4
-        assert t.stake_mxn == 20.0
-        assert t.is_valid is True
-        for leg in t.legs:
-            assert leg.prob >= 0.75
+def _ladder(prices, category="pts", player="Bam Adebayo"):
+    return PropLadder(player, "Miami Heat", "Washington Wizards", category, prices)
 
 
-def test_parlay_builder_accepts_very_high_odds_uncapped():
-    """Verify ParlayBuilder does not cap odds at 25.0 and accepts very high combined odds (e.g. > 30.0)."""
-    builder = ParlayBuilder(min_odds=8.0, max_odds=float("inf"), fixed_stake_mxn=20.0, min_leg_prob=0.75)
-
-    high_odds_legs = [
-        ParlayLeg("Luka Doncic", "DAL", "BOS", "pts", 24.5, "Over", 2.50, 0.76, "STACK_PASS_SCORER"),
-        ParlayLeg("Kyrie Irving", "DAL", "BOS", "ast", 3.5, "Over", 2.40, 0.75, "STACK_PASS_SCORER"),
-        ParlayLeg("Jayson Tatum", "BOS", "DAL", "pts", 20.5, "Over", 2.50, 0.78, "PACE_BOOST"),
-        ParlayLeg("Nikola Jokic", "DEN", "OKC", "ast", 7.5, "Over", 2.30, 0.80, "PACE_BOOST"),
-    ]
-
-    tickets = builder.build_correlated_parlays(high_odds_legs)
-    assert len(tickets) > 0
-    # Combined odds of 4 legs: 2.5 * 2.4 * 2.5 * 2.3 = 34.50
-    has_ultra_high = any(t.combined_odds > 25.0 for t in tickets)
-    assert has_ultra_high is True
+def _leg(odds, prob=0.8, name="P", team="MIA", opp="WAS"):
+    return ParlayLeg(name, team, opp, "pts", 10.5, "Over", odds, prob, "8/10")
 
 
-def test_parlay_builder_rejects_sub_75_probability_legs():
-    """Verify ParlayBuilder strictly excludes legs where P < 0.75."""
-    builder = ParlayBuilder(min_leg_prob=0.75)
-
-    low_prob_legs = [
-        ParlayLeg("Luka Doncic", "DAL", "BOS", "pts", 35.5, "Over", 2.20, 0.40, "STACK_PASS_SCORER"),
-        ParlayLeg("Kyrie Irving", "DAL", "BOS", "pts", 26.5, "Over", 1.90, 0.52, "STACK_PASS_SCORER"),
-        ParlayLeg("Jayson Tatum", "BOS", "DAL", "pts", 28.5, "Over", 1.85, 0.55, "PACE_BOOST"),
-    ]
-
-    tickets = builder.build_correlated_parlays(low_prob_legs)
-    assert len(tickets) == 0
+def test_over_line_reads_main_lines_and_milestones():
+    assert over_line({"name": "Over", "point": 19.5}) == 19.5
+    assert over_line({"name": "20+ Points", "point": None}) == 19.5
+    assert over_line({"name": "Under", "point": 19.5}) is None
 
 
-def test_find_alt_floor_line_meets_75_percent_threshold():
-    """Verify find_alt_floor_line returns an alternative line with P >= 75%."""
-    props_model = PlayerPropsModel()
-    dist = props_model.fit_distribution(
-        player_name="Luka Doncic",
-        team_abbreviation="DAL",
-        category="pts",
-        baseline_stat=32.4,
-        team_pace=100.0,
-        expected_game_pace=100.0,
-    )
-
-    floor_line, exact_prob, multiplier = props_model.find_alt_floor_line(dist, min_prob=0.75)
-    assert exact_prob >= 0.75
-    assert floor_line < dist.baseline_stat
-    assert multiplier >= 1.70
+def test_parse_ladders_uses_median_of_sportsbooks_and_skips_dfs():
+    def book(key, price):
+        return {"key": key, "markets": [{"key": "player_points", "period": None, "outcomes": [
+            {"name": "20+ Points", "description": "Bam Adebayo", "price": price, "player_team": "Miami Heat"},
+        ]}]}
+    event = {"home_team": "Miami Heat", "away_team": "Washington Wizards", "bookmakers": [
+        book("draftkings", -110), book("fanduel", -120), book("betmgm", -130), book("prizepicks", 500),
+    ]}
+    [ladder] = parse_ladders(event)
+    assert ladder.opponent_name == "Washington Wizards"
+    assert ladder.prices == {19.5: round(1 + 100 / 120, 2)}
 
 
-def test_parlay_builder_correlation_preference():
-    """Verify game script stacking (passer AST + teammate PTS) boosts correlation score."""
-    builder = ParlayBuilder(min_leg_prob=0.75)
+def test_playdoit_odds_scale_the_profit():
+    # Bam Adebayo Over 17.5: DraftKings 1.68, Playdoit 1.50
+    assert playdoit_odds(1.68) == 1.51
 
-    correlated_legs = [
-        ParlayLeg("Luka Doncic", "DAL", "BOS", "pts", 24.5, "Over", 1.85, 0.78, "STACK_PASS_SCORER"),
-        ParlayLeg("Kyrie Irving", "DAL", "BOS", "ast", 3.5, "Over", 1.88, 0.76, "STACK_PASS_SCORER"),
-        ParlayLeg("Jayson Tatum", "BOS", "DAL", "pts", 20.5, "Over", 1.85, 0.75, "PACE_BOOST"),
-    ]
 
-    score, rationale = builder.assess_correlation_score(correlated_legs)
-    assert score > 0
-    assert "Game Script Stacking DAL" in rationale
+def test_streak_leg_takes_highest_line_with_eight_of_ten():
+    values = [25, 22, 21, 20, 24, 18, 23, 26, 17, 22]
+    ladder = _ladder({14.5: 1.10, 17.5: 1.40, 19.5: 1.70, 21.5: 2.20})
+    leg = streak_leg(ladder, values, "MIA", "WAS")
+    # 19.5: superada en 8 de 10; 21.5: solo en 6
+    assert leg.line == 19.5 and leg.correlation_tag == "8/10" and leg.prob == 0.8
+    assert leg.odds == playdoit_odds(1.70)
+
+
+def test_streak_leg_uses_only_last_ten_games_and_needs_ten():
+    ladder = _ladder({19.5: 1.70})
+    assert streak_leg(ladder, [25] * 9, "MIA", "WAS") is None
+    assert streak_leg(ladder, [5] * 5 + [25] * 10, "MIA", "WAS").correlation_tag == "10/10"
+
+
+def test_streak_leg_skips_lines_paying_too_little():
+    ladder = _ladder({4.5: 1.05, 9.5: 1.10})
+    assert streak_leg(ladder, [30] * 10, "MIA", "WAS") is None
+
+
+def test_build_streak_legs_matches_names_and_teams():
+    logs = {"bam adebayo": [{"pts": 25.0}] * 10}
+    teams = {"Miami Heat": "MIA", "Washington Wizards": "WAS"}
+    [leg] = build_streak_legs([_ladder({19.5: 1.70}, player="Bam Adebayo")], logs, teams)
+    assert (leg.team_abbreviation, leg.opponent) == ("MIA", "WAS")
+    assert build_streak_legs([_ladder({19.5: 1.70}, player="Otro Jugador")], logs, teams) == []
+
+
+def test_builder_adds_safest_legs_until_target_without_leg_cap():
+    builder = ParlayBuilder(target_odds=10.0, fixed_stake_mxn=20.0, weekly_budget_mxn=150.0, max_legs_per_game=20)
+    legs = [_leg(1.25, 0.8, f"P{i}") for i in range(12)] + [_leg(1.20, 1.0, "Safe")]
+    ticket = builder.build_ticket(legs)
+    assert ticket.legs[0].player_name == "Safe"
+    assert len(ticket.legs) == 11  # 1.20 × 1.25^10 = 11.18; con una menos, 8.94
+    assert ticket.combined_odds >= 10.0
+    assert ticket.potential_payout_mxn == pytest.approx(20.0 * ticket.combined_odds, abs=0.01)
+
+
+def test_builder_returns_none_when_legs_cannot_reach_target():
+    builder = ParlayBuilder(target_odds=10.0)
+    assert builder.build_ticket([_leg(1.3, name=f"P{i}") for i in range(3)]) is None
+
+
+def test_builder_caps_legs_per_game_for_playdoit_sgp():
+    builder = ParlayBuilder(target_odds=10.0, max_legs_per_game=3)
+    same_game = [_leg(1.5, 1.0, f"P{i}") for i in range(5)]
+    other_game = [_leg(1.5, 0.8, f"Q{i}", team="CLE", opp="CHI") for i in range(5)]
+    ticket = builder.build_ticket(same_game + other_game)
+    games = [frozenset((l.team_abbreviation, l.opponent)) for l in ticket.legs]
+    assert max(games.count(g) for g in set(games)) == 3
+    assert builder.build_ticket(same_game) is None  # 1.5³ no llega a 10
+
+
+def test_builder_respects_weekly_budget():
+    builder = ParlayBuilder(target_odds=2.0, fixed_stake_mxn=20.0, weekly_budget_mxn=150.0)
+    assert builder.build_ticket([_leg(3.0)], spent_this_week_mxn=140.0) is None

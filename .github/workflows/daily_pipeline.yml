@@ -56,6 +56,7 @@ jobs:
         env:
           ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
           ODDS_API_REGION: ${{ secrets.ODDS_API_REGION || 'us' }}
+          PROPLINE_API_KEY: ${{ secrets.PROPLINE_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           BANKROLL_CORE: ${{ secrets.BANKROLL_CORE || '1000.0' }}

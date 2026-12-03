@@ -142,27 +142,29 @@ class TelegramNotifier:
         """Formats recreational Draftea parlay ticket."""
         if not parlay:
             return (
-                "🎰 *ACTION PARLAY - DRAFTEA / FUN*\n"
-                "_Sin combinada que satisfaga correlación positiva o cuota >= 8.0 hoy._\n"
+                "🎰 *SOÑADORA*\n"
+                f"_Sin líneas con racha suficientes para llegar a {config.PARLAY_TARGET_ODDS:.0f}x hoy._\n"
             )
 
         current_spend = spent_this_week_mxn + parlay.stake_mxn
         lines = [
-            "🎰 *ACTION PARLAY - DRAFTEA / FUN*",
+            "🎰 *SOÑADORA*",
             "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
             f"🎟️ *Ticket ID:* `{parlay.ticket_id}`",
-            f"🔥 *Cuota Total (estimada, no es línea real):* `{parlay.combined_odds:.2f}`",
+            f"🔥 *Momio total (Playdoit, estimado):* `{parlay.combined_odds:.2f}`",
             f"💵 *Stake Sugerido:* `${parlay.stake_mxn:.2f} MXN` (Fijo)",
             f"🏆 *Retorno Potencial:* `${parlay.potential_payout_mxn:.2f} MXN`",
-            f"🧠 *Correlación / Rationale:* _{parlay.correlation_rationale}_",
+            f"🧠 *Criterio:* _{parlay.correlation_rationale}_",
             "─────────────────────────────",
-            "*Patas del Boleto:*",
+            "*Patas del Boleto (racha en los últimos partidos):*",
         ]
 
+        labels = {"pts": "PTS", "reb": "REB", "ast": "AST", "fg3m": "TRIPLES"}
         for i, leg in enumerate(parlay.legs, start=1):
             lines.append(
                 f"  {i}. *{leg.player_name}* ({leg.team_abbreviation}) vs {leg.opponent} ➔ "
-                f"*{leg.direction} {leg.line} {leg.category.upper()}* @ `{leg.odds:.2f}` ({leg.correlation_tag})"
+                f"*{leg.direction} {leg.line} {labels.get(leg.category, leg.category.upper())}* "
+                f"@ `{leg.odds:.2f}` ({leg.correlation_tag})"
             )
 
         lines.extend([

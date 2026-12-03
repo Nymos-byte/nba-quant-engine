@@ -29,7 +29,8 @@ La pretemporada fueron pruebas: ignorar `data/history/preseason_apuestas.csv` en
 | `src/models/rating_engine.py` | Proyección y Monte Carlo |
 | `src/models/benter_engine.py` | Ensamble 35/65, edge, EV, Quarter-Kelly |
 | `src/models/risk_manager.py` | 1 apuesta por partido, máximo 6 al día, exposición ≤10% |
-| `src/models/player_props.py`, `parlay_builder.py` | Patas y boletos del Satellite |
+| `src/models/player_props.py` | Distribuciones de props del Core |
+| `src/data/propline_collector.py`, `src/models/parlay_builder.py` | Soñadora: escaleras de PropLine y boleto por racha |
 | `src/utils/notifier.py` | Telegram |
 | `.github/workflows/daily_pipeline.yml` | Una sola corrida a las 11:00 CDMX (vía cron-job.org): pruebas → liquidar → picks → commit (también si fallan los picks) → espera → cierre |
 | `capture_closing.py`, `.github/workflows/closing_odds.yml` | Cuota de cierre y CLV de los picks pendientes del día |
@@ -60,7 +61,7 @@ Menores: `LA Clippers` no coincide con `Los Angeles Clippers` (usa valores gené
 Desplegado el 30 oct 2026: la v1 está archivada en `data/history/archive/v1/` y la muestra v2 empieza con $1,000. Las líneas de la auditoría de arriba describen la v1.
 1. Archivo: `python scripts/archive_sample.py <version>` al cambiar de versión.
 2. Liquidación: una pata solo gana verificada; jugador ausente con su box score presente anula (PUSH); box score ausente deja PENDING. El bankroll aplica solo el PnL Core aún no aplicado.
-3. Satellite fuera del bankroll, con cuotas marcadas como estimadas. Las líneas reales siguen pendientes.
+3. Satellite (Soñadora) fuera del bankroll. Desde el 3 dic: patas que el jugador superó en 8 de sus últimos 10 partidos, con líneas reales de PropLine (plan gratis, `PROPLINE_API_KEY`), sumadas de la más segura a la menos segura hasta 10x, sin tope de patas. Es recreativa, no busca ventaja. Se juega en Playdoit, que usa el mismo proveedor que Elabet y Sportzino y cobra ~9.3% de margen en la línea principal; su momio se estima con `PLAYDOIT_PROFIT_FACTOR` (supuesto de un solo dato).
 4. Ratings y jugadores en `src/data/season_stats.py`, con almacén por fecha `data/cache/season_boxscores_2026_27.json`. Mezcla con referencia (`RATING_PRIOR_GAMES`) y resta por bajas (`INJURY_REPLACEMENT_RATE`): ambos parámetros son supuestos sin calibrar. Sin descansos todavía.
 5. Filtro: `MAX_MARKET_DISCREPANCY` 10 puntos, con `MIN_EDGE`, `MIN_EV_PERCENT` y `MIN_KELLY_STAKE` bajados para que sea alcanzable. Con cuota 1.91 solo pasan discrepancias de unos 9.7 a 10 puntos: esperar poco volumen y calibrar con datos.
 6. CLV: el job `closing-odds` de `daily_pipeline.yml` espera dentro de la misma corrida hasta las 17:40 CDMX y ejecuta `capture_closing.py`. Antes de gastar créditos comprueba gratis si los partidos ya empezaron. Los partidos que empiezan antes no tienen cierre. El cron de GitHub llegaba con 2 a 6 horas de retraso (sin CLV del 31 oct y el 1 nov); `closing_odds.yml` queda solo manual.

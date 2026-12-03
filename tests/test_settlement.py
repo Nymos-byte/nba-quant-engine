@@ -259,6 +259,9 @@ def test_run_pipeline_strict_date_filter(tmp_path, monkeypatch):
         def get_player_stats(self, **kwargs):
             return pd.DataFrame()
 
+        def get_player_logs(self):
+            return {}
+
         def get_league_averages(self, df):
             return {"pace": 100.0, "ortg": 114.0, "drtg": 114.0, "pts": 112.0}
 
@@ -326,6 +329,9 @@ def test_run_pipeline_without_odds_leaves_no_sentinel(tmp_path, monkeypatch):
         def get_player_stats(self, **kwargs):
             return pd.DataFrame()
 
+        def get_player_logs(self):
+            return {}
+
         def get_league_averages(self, df):
             return {"pace": 100.0, "ortg": 114.0, "drtg": 114.0, "pts": 112.0}
 
@@ -359,6 +365,9 @@ def test_pipeline_places_and_settles_a_real_line_player_prop(tmp_path, monkeypat
         def get_player_stats(self, **kwargs):
             return pd.DataFrame([{"player_name": "Jayson Tatum", "team_abbreviation": "BOS", "gp": 40, "min": 36.0,
                                   "pts": 40.0, "reb": 8.0, "ast": 5.0, "fg3m": 3.0}])
+
+        def get_player_logs(self):
+            return {}
 
         def get_league_averages(self, df):
             return {"pace": 100.0, "ortg": 114.0, "drtg": 114.0, "pts": 114.0}

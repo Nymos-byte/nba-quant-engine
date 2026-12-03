@@ -97,6 +97,17 @@ class SeasonStatsStore:
         """Teams with a stored game on the given date."""
         return {abbr for game in self._load().get(day.isoformat(), []) for abbr in game["teams"]}
 
+    def player_logs(self) -> Dict[str, List[Dict[str, Any]]]:
+        """Partidos jugados (minutos > 0) de cada jugador, del más viejo al más reciente."""
+        logs: Dict[str, List[Dict[str, Any]]] = {}
+        store = self._load()
+        for day in sorted(store):
+            for game in store[day]:
+                for name, stats in game["players"].items():
+                    if stats.get("min", 0) > 0:
+                        logs.setdefault(name, []).append(stats)
+        return logs
+
     def update(self, today: date) -> List[Dict[str, Any]]:
         """Fetches every past date not stored yet and returns all stored games."""
         store = self._load()

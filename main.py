@@ -17,14 +17,15 @@ from typing import Any, Dict, List, Optional
 import pandas as pd
 
 import config
-from src.data.nba_collector import NBADataCollector
+from src.data.nba_collector import NBA_TEAMS_REFERENCE, NBADataCollector
 from src.data.odds_collector import OddsCollector
+from src.data.propline_collector import PropLineCollector
 from src.data.season_stats import normalize_name
 from src.models.rating_engine import RatingEngine
 from src.models.benter_engine import BenterEngine, BetEvaluation
 from src.models.risk_manager import deduplicate_picks_by_game, rescale_daily_exposure
 from src.models.player_props import PlayerPropsModel
-from src.models.parlay_builder import ParlayBuilder, ParlayLeg, ParlayTicket
+from src.models.parlay_builder import ParlayBuilder, ParlayTicket, build_streak_legs
 from src.utils.notifier import TelegramNotifier
 
 logger = logging.getLogger("nba_quant_engine")
@@ -296,7 +297,6 @@ def run_pipeline(
     parlay_builder = ParlayBuilder()
 
     candidate_bets: List[BetEvaluation] = []
-    candidate_parlay_legs: List[ParlayLeg] = []
 
     # 3. Game by Game Analysis
     for game in games_odds:
@@ -448,106 +448,6 @@ def run_pipeline(
                 benter_engine,
             ))
 
-    # 4. Extract Candidate Player Props for Parlays (Líneas de Piso Alternativas Draftea)
-        # PROHIBIDO usar las selecciones directas del Core en los parlays.
-        home_abbr = home_stats.get("team_abbreviation")
-        away_abbr = away_stats.get("team_abbreviation")
-        team_abbrs = [home_abbr, away_abbr]
-
-        if player_df.empty or "team_abbreviation" not in player_df.columns:
-            relevant_players = pd.DataFrame()
-        else:
-            relevant_players = player_df[player_df["team_abbreviation"].isin(team_abbrs)]
-        for _, pl in relevant_players.iterrows():
-            pl_team_abbr = pl["team_abbreviation"]
-            is_home = (pl_team_abbr == home_abbr)
-            opp_abbr = away_abbr if is_home else home_abbr
-            tm_stats = home_stats if is_home else away_stats
-
-            # Points: Línea de Piso Alternativa Draftea (P >= 75%)
-            if pl["pts"] >= 15.0:
-                dist_pts = props_model.fit_distribution(
-                    player_name=pl["player_name"],
-                    team_abbreviation=pl_team_abbr,
-                    category="pts",
-                    baseline_stat=pl["pts"],
-                    team_pace=tm_stats.get("pace", 100.0),
-                    expected_game_pace=sim_res.expected_pace,
-                )
-                floor_pts, prob_pts, mult_pts = props_model.find_alt_floor_line(
-                    dist_pts, min_prob=config.PARLAY_MIN_LEG_PROB
-                )
-                if prob_pts >= config.PARLAY_MIN_LEG_PROB:
-                    candidate_parlay_legs.append(
-                        ParlayLeg(
-                            player_name=pl["player_name"],
-                            team_abbreviation=pl_team_abbr,
-                            opponent=opp_abbr,
-                            category="pts",
-                            line=floor_pts,
-                            direction="Over",
-                            odds=mult_pts,
-                            prob=prob_pts,
-                            correlation_tag="STACK_PASS_SCORER" if is_home else "PACE_BOOST",
-                        )
-                    )
-
-            # Assists: Línea de Piso Alternativa Draftea (P >= 75%)
-            if pl["ast"] >= 4.0:
-                dist_ast = props_model.fit_distribution(
-                    player_name=pl["player_name"],
-                    team_abbreviation=pl_team_abbr,
-                    category="ast",
-                    baseline_stat=pl["ast"],
-                    team_pace=tm_stats.get("pace", 100.0),
-                    expected_game_pace=sim_res.expected_pace,
-                )
-                floor_ast, prob_ast, mult_ast = props_model.find_alt_floor_line(
-                    dist_ast, min_prob=config.PARLAY_MIN_LEG_PROB
-                )
-                if prob_ast >= config.PARLAY_MIN_LEG_PROB:
-                    candidate_parlay_legs.append(
-                        ParlayLeg(
-                            player_name=pl["player_name"],
-                            team_abbreviation=pl_team_abbr,
-                            opponent=opp_abbr,
-                            category="ast",
-                            line=floor_ast,
-                            direction="Over",
-                            odds=mult_ast,
-                            prob=prob_ast,
-                            correlation_tag="STACK_PASS_SCORER",
-                        )
-                    )
-
-            # Rebounds: Línea de Piso Alternativa Draftea (P >= 75%)
-            if pl.get("reb", 0) >= 5.0:
-                dist_reb = props_model.fit_distribution(
-                    player_name=pl["player_name"],
-                    team_abbreviation=pl_team_abbr,
-                    category="reb",
-                    baseline_stat=pl["reb"],
-                    team_pace=tm_stats.get("pace", 100.0),
-                    expected_game_pace=sim_res.expected_pace,
-                )
-                floor_reb, prob_reb, mult_reb = props_model.find_alt_floor_line(
-                    dist_reb, min_prob=config.PARLAY_MIN_LEG_PROB
-                )
-                if prob_reb >= config.PARLAY_MIN_LEG_PROB:
-                    candidate_parlay_legs.append(
-                        ParlayLeg(
-                            player_name=pl["player_name"],
-                            team_abbreviation=pl_team_abbr,
-                            opponent=opp_abbr,
-                            category="reb",
-                            line=floor_reb,
-                            direction="Over",
-                            odds=mult_reb,
-                            prob=prob_reb,
-                            correlation_tag="PACE_BOOST",
-                        )
-                    )
-
     # ==========================================
     # MANDATORY GLOBAL RISK FILTERS
     # ==========================================
@@ -567,7 +467,15 @@ def run_pipeline(
     # SATELLITE PARLAY GENERATION (SOÑADORA DRAFTEA)
     # ==========================================
     spent_week = calculate_weekly_spent(config.HISTORY_DIR, target_date)
-    best_parlay = parlay_builder.select_best_daily_ticket(
+    team_abbr_by_name = {t["team_name"]: t["team_abbreviation"] for t in NBA_TEAMS_REFERENCE}
+    team_abbr_by_name["LA Clippers"] = "LAC"
+    candidate_parlay_legs = build_streak_legs(
+        PropLineCollector().get_ladders(target_date),
+        nba_collector.get_player_logs(),
+        team_abbr_by_name,
+    )
+    logger.info("Soñadora: %d patas candidatas con racha.", len(candidate_parlay_legs))
+    best_parlay = parlay_builder.build_ticket(
         candidate_legs=candidate_parlay_legs,
         spent_this_week_mxn=spent_week,
     )
