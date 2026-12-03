@@ -91,12 +91,38 @@ def parse_ladders(
     return ladders
 
 
+def to_odds_api_payload(
+    event: Dict[str, Any],
+    bookmakers: tuple[str, ...] = config.PROPLINE_CORE_BOOKMAKERS,
+) -> Dict[str, Any]:
+    """Solo las líneas principales de cada casa, en momio decimal, con la forma de The Odds API."""
+    books = []
+    for book in event.get("bookmakers", []):
+        if book.get("key") not in bookmakers:
+            continue
+        markets = [
+            {
+                "key": m.get("key"),
+                "outcomes": [
+                    {**o, "price": american_to_decimal(float(o["price"]))}
+                    for o in m.get("outcomes", [])
+                    if o.get("price") is not None
+                ],
+            }
+            for m in book.get("markets", [])
+            if m.get("line_type") == "main" and not m.get("period")
+        ]
+        books.append({"key": book["key"], "markets": markets})
+    return {"home_team": event.get("home_team"), "away_team": event.get("away_team"), "bookmakers": books}
+
+
 class PropLineCollector:
     """Descarga las props de los partidos del día: 1 consulta por la lista y 1 por partido."""
 
     def __init__(self, api_key: Optional[str] = None, base_url: str = config.PROPLINE_BASE_URL) -> None:
         self.api_key = api_key if api_key is not None else config.PROPLINE_API_KEY
         self.base_url = base_url
+        self._payloads: Dict[str, List[Dict[str, Any]]] = {}
 
     def _get(self, path: str, params: Optional[Dict[str, str]] = None) -> Optional[Any]:
         try:
@@ -111,9 +137,12 @@ class PropLineCollector:
             logger.warning("PropLine %s falló: %s", path, e)
             return None
 
-    def get_ladders(self, target_date: str) -> List[PropLadder]:
+    def get_event_payloads(self, target_date: str) -> List[Dict[str, Any]]:
+        """Props de los partidos del día, descargadas una sola vez para el Core y la Soñadora."""
+        if target_date in self._payloads:
+            return self._payloads[target_date]
         if not self.api_key:
-            logger.warning("Sin PROPLINE_API_KEY: no hay Soñadora.")
+            logger.warning("Sin PROPLINE_API_KEY: sin props de PropLine.")
             return []
         events = self._get("/events") or []
         todays = [
@@ -122,10 +151,11 @@ class PropLineCollector:
             and datetime.fromisoformat(str(e["commence_time"]).replace("Z", "+00:00"))
             .astimezone(config.TZ_INFO).date().isoformat() == target_date
         ]
-        ladders: List[PropLadder] = []
-        for e in todays:
-            payload = self._get(f"/events/{e['id']}/odds", {"markets": ",".join(config.PARLAY_PROP_MARKETS)})
-            if payload:
-                ladders.extend(parse_ladders(payload))
-        logger.info("PropLine: %d partidos, %d escaleras de props.", len(todays), len(ladders))
-        return ladders
+        markets = ",".join(dict.fromkeys([*config.PROP_MARKETS, *config.PARLAY_PROP_MARKETS]))
+        payloads = [p for p in (self._get(f"/events/{e['id']}/odds", {"markets": markets}) for e in todays) if p]
+        logger.info("PropLine: props de %d de %d partidos.", len(payloads), len(todays))
+        self._payloads[target_date] = payloads
+        return payloads
+
+    def get_ladders(self, target_date: str) -> List[PropLadder]:
+        return [ladder for p in self.get_event_payloads(target_date) for ladder in parse_ladders(p)]

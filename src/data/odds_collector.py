@@ -209,12 +209,12 @@ class OddsCollector:
                 )
                 res.raise_for_status()
                 remaining = int(res.headers.get("x-requests-remaining", remaining - cost))
-                props[event_id] = self._parse_player_props(res.json())
+                props[event_id] = self.parse_player_props(res.json())
             except Exception as e:
                 logger.warning("Failed to fetch player props for event %s: %s", event_id, type(e).__name__)
         return props
 
-    def _parse_player_props(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+    def parse_player_props(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         """Price comes from the preferred book; fair probability is the consensus of books at that same line."""
         quotes: Dict[str, Dict[str, List[Dict[str, Any]]]] = {}
         for book in payload.get("bookmakers", []):

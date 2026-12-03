@@ -19,7 +19,7 @@ import pandas as pd
 import config
 from src.data.nba_collector import NBA_TEAMS_REFERENCE, NBADataCollector
 from src.data.odds_collector import OddsCollector
-from src.data.propline_collector import PropLineCollector
+from src.data.propline_collector import PropLineCollector, to_odds_api_payload
 from src.data.season_stats import normalize_name
 from src.models.rating_engine import RatingEngine
 from src.models.benter_engine import BenterEngine, BetEvaluation
@@ -239,6 +239,28 @@ def persist_picks_to_csv(
     return out_file
 
 
+def _team_key(name: str) -> str:
+    key = str(name).strip().lower()
+    return "los angeles clippers" if key == "la clippers" else key
+
+
+def propline_props_by_game(
+    propline: PropLineCollector,
+    odds_collector: OddsCollector,
+    games: List[Dict[str, Any]],
+    target_date: str,
+) -> Dict[str, Dict[str, Any]]:
+    """Líneas principales de PropLine indexadas por el game_id de The Odds API."""
+    ids = {(_team_key(g["home_team"]), _team_key(g["away_team"])): g["game_id"] for g in games}
+    props: Dict[str, Dict[str, Any]] = {}
+    for payload in propline.get_event_payloads(target_date):
+        game_id = ids.get((_team_key(payload.get("home_team", "")), _team_key(payload.get("away_team", ""))))
+        if game_id:
+            props[game_id] = odds_collector.parse_player_props(to_odds_api_payload(payload))
+    logger.info("Props del Core desde PropLine: %d de %d partidos.", len(props), len(games))
+    return props
+
+
 def run_pipeline(
     date_str: Optional[str] = None,
     force_refresh: bool = False,
@@ -286,8 +308,14 @@ def run_pipeline(
         not player_df.empty
         and ((player_df["gp"] >= config.MIN_PROP_GAMES) & (player_df["min"] >= config.MIN_PROP_MINUTES)).any()
     )
-    today_ids = [g["game_id"] for g in games_odds if _is_on_date(g, target_date)]
-    props_by_game = odds_collector.get_player_props(today_ids) if eligible_players else {}
+    today_games = [g for g in games_odds if _is_on_date(g, target_date)]
+    propline = PropLineCollector()
+    props_by_game: Dict[str, Any] = {}
+    if eligible_players:
+        # PropLine cubre todos los partidos sin gastar créditos; The Odds API queda de respaldo
+        props_by_game = propline_props_by_game(propline, odds_collector, today_games, target_date)
+        if not props_by_game:
+            props_by_game = odds_collector.get_player_props([g["game_id"] for g in today_games])
     back_to_back = nba_collector.get_back_to_back_teams(target_date)
 
     # 2. Rating & Benter Engines
@@ -470,7 +498,7 @@ def run_pipeline(
     team_abbr_by_name = {t["team_name"]: t["team_abbreviation"] for t in NBA_TEAMS_REFERENCE}
     team_abbr_by_name["LA Clippers"] = "LAC"
     candidate_parlay_legs = build_streak_legs(
-        PropLineCollector().get_ladders(target_date),
+        propline.get_ladders(target_date),
         nba_collector.get_player_logs(),
         team_abbr_by_name,
     )

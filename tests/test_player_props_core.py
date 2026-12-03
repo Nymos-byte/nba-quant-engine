@@ -97,7 +97,7 @@ def _prop_book(key: str, point: float, over: float, under: float) -> dict:
 
 def test_parse_player_props_requires_both_sides_and_uses_consensus():
     payload = {"bookmakers": [_prop_book("fanduel", 28.5, 2.0, 1.8), _prop_book("draftkings", 28.5, 1.91, 1.91), _prop_book("x", 30.5, 3.0, 1.3)]}
-    parsed = OddsCollector(api_key="k")._parse_player_props(payload)["pts"]
+    parsed = OddsCollector(api_key="k").parse_player_props(payload)["pts"]
     assert "one sided" not in parsed
     entry = parsed["luka doncic"]
     assert entry["point"] == 28.5
@@ -275,3 +275,35 @@ def test_closing_capture_spends_no_credits_once_games_started(tmp_path):
         {"date": day, "game_id": "g", "bet_type": "CORE_STRAIGHT", "status": "PENDING", "market": "player_prop", "selection": "P Over 1.5 AST", "odds": 2.0},
     ]).to_csv(tmp_path / f"picks_{day}.csv", index=False)
     assert run(history_dir=tmp_path, collector=LateRun()) == 0
+
+
+def test_propline_main_lines_feed_core_consensus_with_odds_api_ids():
+    import main
+    from src.data.propline_collector import to_odds_api_payload
+
+    def book(key, line_type, over, under, point=24.5):
+        return {"key": key, "markets": [{"key": "player_points", "period": None, "line_type": line_type, "outcomes": [
+            {"name": "Over", "description": "Bam Adebayo", "point": point, "price": over},
+            {"name": "Under", "description": "Bam Adebayo", "point": point, "price": under},
+        ]}]}
+
+    event = {"home_team": "LA Clippers", "away_team": "Miami Heat", "bookmakers": [
+        book("draftkings", "main", -110, -110),
+        book("pinnacle", "main", -105, -115),
+        book("draftkings", "alternate", 300, -500, point=30.5),
+        book("prizepicks", "main", 100, 100),
+    ]}
+    payload = to_odds_api_payload(event)
+    assert [b["key"] for b in payload["bookmakers"]] == ["draftkings", "pinnacle", "draftkings"]
+    assert payload["bookmakers"][2]["markets"] == []  # las líneas alternas no entran al Core
+
+    class FakePropLine:
+        def get_event_payloads(self, target_date):
+            return [event]
+
+    games = [{"game_id": "abc", "home_team": "Los Angeles Clippers", "away_team": "Miami Heat"}]
+    props = main.propline_props_by_game(FakePropLine(), OddsCollector(api_key="k"), games, "2026-12-03")
+    entry = props["abc"]["pts"]["bam adebayo"]
+    assert entry["point"] == 24.5
+    assert entry["Over"]["odds"] == pytest.approx(1.909, abs=0.001)  # precio de DraftKings
+    assert entry["Over"]["market_fair_prob"] == pytest.approx(0.4946, abs=0.0005)  # promedio DraftKings 0.50 y Pinnacle 0.489

@@ -169,6 +169,8 @@ PROPLINE_API_KEY: str = os.getenv("PROPLINE_API_KEY", "")
 PROPLINE_BASE_URL: str = "https://api.prop-line.com/v1/sports/basketball_nba"
 # Casas de apuestas, no DFS ni exchanges: sus precios de pick'em no son momios comparables
 PROPLINE_BOOKMAKERS: tuple[str, ...] = ("draftkings", "fanduel", "betmgm", "fanatics", "betrivers", "hardrock")
+# Core: consenso de las líneas principales de estas casas (Pinnacle incluida por ser la más fina)
+PROPLINE_CORE_BOOKMAKERS: tuple[str, ...] = PROPLINE_BOOKMAKERS + ("bovada", "pinnacle", "betonlineag", "lowvig")
 TELEGRAM_BOT_TOKEN: str = os.getenv("TELEGRAM_BOT_TOKEN", "")
 TELEGRAM_CHAT_ID: str = os.getenv("TELEGRAM_CHAT_ID", "")
 
